@@ -1,3 +1,12 @@
+# Install
+
+```
+pip install "reference-transmogrifier[generate] @ git+https://github.com/ChameleonCloud/doni-referenceapi"
+```
+
+Without `[generate]`, pip installs only the [shared rules](#using-the-rules-in-other-tools),
+and `generate-reference-repo` won't start.
+
 # Usage
 
 ```
@@ -49,6 +58,24 @@ Example:
 
 The run exits non-zero if a node's `lease_mode` in Blazar differs from the reference repository.
 Fix the extra in Blazar, or pass `--allow-lease-mode-change` to accept the change.
+
+## Using the rules in other tools
+
+`reference_transmogrifier.rules` decides how raw hardware values are written in a record: maker and
+chassis names, which PCI devices are GPUs or FPGAs, cache sizes, disk interfaces, MACs. It has no
+dependencies.
+
+```
+pip install "reference-transmogrifier @ git+https://github.com/ChameleonCloud/doni-referenceapi"
+```
+
+```python
+from reference_transmogrifier import rules
+
+rules.manufacturer("Advanced Micro Devices, Inc. [AMD/ATI]")  # "AMD"
+rules.cache_per_instance("3.8 MiB (80 instances)")  # 49807
+rules.chassis_model("Some New Box")  # None: unknown names are left to the caller
+```
 
 ## scripts/lshw_to_refapi.py
 

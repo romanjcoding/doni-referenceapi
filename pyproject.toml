@@ -5,17 +5,20 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "reference-transmogrifier"
 requires-python = ">=3.9"
-dependencies = [
+# None, so tools on a node can install the package just for rules.py.
+# generate-reference-repo needs the "generate" extra.
+dependencies = []
+dynamic = ["version"]
+
+[project.optional-dependencies]
+generate = [
     "GitPython",
     "PyGithub",
     "openstacksdk@git+https://github.com/ChameleonCloud/openstacksdk@chameleoncloud/blazar",
     "pydantic",
     "pydantic-extra-types",
 ]
-dynamic = ["version"]
-
-[project.optional-dependencies]
-dev = ["oslotest"]
+dev = ["reference-transmogrifier[generate]", "oslotest"]
 
 [tool.setuptools.package-data]
 "reference_transmogrifier.models.inspector" = ["pci.ids"]
