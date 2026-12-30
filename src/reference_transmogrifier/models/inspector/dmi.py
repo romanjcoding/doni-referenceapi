@@ -1,7 +1,8 @@
-import re
 from typing import List
 
 from pydantic import BaseModel, Field, field_validator
+
+from reference_transmogrifier import rules
 
 
 class Bios(BaseModel):
@@ -23,24 +24,10 @@ class CPU(BaseModel):
     def current_speed_hz(cls, v: str) -> int:
         """Return current speed in unit of hz"""
 
-        hz_sizes = {
-            "hz": 1,
-            "khz": 10**3,
-            "mhz": 10**6,
-            "ghz": 10**9,
-        }
-
-        speed, unit = v.split(" ")
-        multiplier = hz_sizes.get(unit.strip().lower())
-        if not multiplier:
-            raise ValueError("unit %s not recognized", unit)
-
-        try:
-            speed_int = int(speed)
-            return speed_int * multiplier
-        except ValueError:
-            speed_float = float(speed)
-            return int(speed_float * multiplier)
+        speed = rules.speed_hz(v)
+        if speed is None:
+            raise ValueError(f"unknown clock speed: {v!r}")
+        return speed
 
 
 class DMI(BaseModel):

@@ -2,6 +2,7 @@ from typing import List, Optional
 
 from pydantic import BaseModel, ByteSize, Field, computed_field, field_validator
 
+from reference_transmogrifier import rules
 from reference_transmogrifier.models.inspector.utils import filter_disks
 
 
@@ -61,20 +62,7 @@ class Disk(BaseModel):
     @computed_field
     @property
     def interface(self) -> str:
-        # NVMe drives behind a SCSI HBA report "NVMe" as their SCSI vendor.
-        if self.vendor == "NVMe":
-            return "PCIe"
-        # guess interface from path
-        if "scsi" in self.by_path:
-            return "SAS"
-        elif "sas" in self.by_path:
-            return "SAS"
-        elif "nvme" in self.by_path:
-            return "PCIe"
-        elif "ata" in self.by_path:
-            return "SATA"
-        else:
-            return None
+        return rules.disk_interface(self.vendor, self.by_path)
 
 
 class CPU(BaseModel):

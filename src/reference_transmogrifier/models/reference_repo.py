@@ -1,5 +1,4 @@
 import datetime
-from collections import namedtuple
 from enum import Enum
 from typing import Optional
 
@@ -7,6 +6,7 @@ from pydantic import UUID4, BaseModel, field_validator, computed_field, Field
 from pydantic.functional_validators import BeforeValidator
 from typing_extensions import Annotated, Self
 
+from reference_transmogrifier import rules
 from reference_transmogrifier.models import blazar, inspector
 
 
@@ -87,59 +87,10 @@ class ManufacturerEnum(str, Enum):
 
 def normalize_manufacturer(name: str) -> ManufacturerEnum:
     """Coerce inputs to canonical representation."""
-    name = name.strip().lower()
-    norm_name = name.split(" ")[0]
-
-    # I'm being conservative here and mapping *slightly* more
-    # complex cases and otherwise falling back to the previous
-    # behavior to minimize risk of breakage. But it seems a bit
-    # risky to map everything based on the first word, especially
-    # something like "advanced" to AMD.
-    full_name_mapping = {
-        "advanced micro devices, inc. [amd/ati]": ManufacturerEnum.amd,
-        "sk hynix": ManufacturerEnum.skhynix,
-        "kioxia corporation": ManufacturerEnum.kioxia,
-        "american megatrends international, llc.": ManufacturerEnum.ami,
-        "advanced micro devices, inc.": ManufacturerEnum.amd,
-    }
-    if name in full_name_mapping:
-        return full_name_mapping[name]
-
-    norm_name_mapping = {
-        "altera": ManufacturerEnum.altera,
-        "ami": ManufacturerEnum.ami,
-        "broadcom": ManufacturerEnum.broadcom,
-        "cavium": ManufacturerEnum.cavium,
-        "dell": ManufacturerEnum.dell,
-        "fujitsu": ManufacturerEnum.fujitsu,
-        "gigabyte": ManufacturerEnum.gigabyte,
-        "amd": ManufacturerEnum.amd,
-        "intel": ManufacturerEnum.intel,
-        "genuineintel": ManufacturerEnum.intel,
-        "kioxia": ManufacturerEnum.kioxia,
-        "matrox": ManufacturerEnum.matrox,
-        "micron": ManufacturerEnum.micron,
-        "mellanox": ManufacturerEnum.mellanox,
-        "nvidia": ManufacturerEnum.nvidia,
-        "phison": ManufacturerEnum.phison,
-        "quanta": ManufacturerEnum.quanta,
-        "samsung": ManufacturerEnum.samsung,
-        "seagate": ManufacturerEnum.seagate,
-        "toshiba": ManufacturerEnum.toshiba,
-        "qlogic": ManufacturerEnum.qlogic,
-        "sk": ManufacturerEnum.skhynix,
-        "hynix": ManufacturerEnum.skhynix,
-        "skhynix": ManufacturerEnum.skhynix,
-        "xilinx": ManufacturerEnum.xilinx,
-        "sandisk": ManufacturerEnum.sandisk,
-    }
-    try:
-        assert norm_name in norm_name_mapping
-    except Exception as exc:
-        print(f"got {norm_name} from {name}")
-        raise (exc)
-
-    return norm_name_mapping[norm_name]
+    canonical = rules.manufacturer(name)
+    if canonical is None:
+        raise ValueError(f"unknown manufacturer: {name!r}")
+    return ManufacturerEnum(canonical)
 
 
 # type alias to make calling it easy
@@ -162,30 +113,7 @@ class Bios(BaseModel):
     @field_validator("release_date", mode="before")
     @classmethod
     def _convert_datestring(cls, v) -> datetime.date:
-        if not v:
-            return None
-
-        try:
-            # 2023-12-12
-            return datetime.datetime.strptime(v, "%Y-%m-%d").date()
-        except ValueError:
-            pass
-
-        # 05/17/2018
-        # 005/17/2018
-        initial_str = v.strip().lower().lstrip("0")
-        try:
-            return datetime.datetime.strptime(initial_str, "%m/%d/%Y").date()
-        except ValueError:
-            pass
-
-        try:
-            # Jan 13 2022
-            return datetime.datetime.strptime(initial_str, "%b %d %Y").date()
-        except ValueError:
-            pass
-
-        return None
+        return rules.bios_date(v)
 
     @field_validator("version", mode="before")
     @classmethod
@@ -241,43 +169,10 @@ class Chassis(BaseModel):
         if not v or not isinstance(v, str):
             return None
 
-        # Values read back from the reference repo are already canonical.
-        if v in ChassisModelEnum._value2member_map_:
-            return ChassisModelEnum(v)
-
-        model_map = {
-            "PowerEdge C4130": ChassisModelEnum.dell_c4130,
-            "PowerEdge C4140": ChassisModelEnum.dell_c4140,
-            "PowerEdge FC430": ChassisModelEnum.dell_fc430,
-            "FX700": ChassisModelEnum.dell_fx700,
-            "PowerEdge FX700": ChassisModelEnum.dell_fx700,
-            "PowerEdge R630": ChassisModelEnum.dell_r630,
-            "PowerEdge R650": ChassisModelEnum.dell_r650,
-            "PowerEdge R730": ChassisModelEnum.dell_r730,
-            "PowerEdge R740": ChassisModelEnum.dell_r740,
-            "PowerEdge R740xd": ChassisModelEnum.dell_r740xd,
-            "PowerEdge R740xa": ChassisModelEnum.dell_r740xa,
-            "PowerEdge R750": ChassisModelEnum.dell_r750,
-            "PowerEdge R750xa": ChassisModelEnum.dell_r750xa,
-            "PowerEdge R6525": ChassisModelEnum.dell_r6525,
-            "PowerEdge R7525": ChassisModelEnum.dell_r7525,
-            "PowerEdge R840": ChassisModelEnum.dell_r840,
-            "PowerEdge XE8545": ChassisModelEnum.dell_xe8545,
-            "PowerEdge XE9640": ChassisModelEnum.dell_xe9640,
-            "R181-T92-00": ChassisModelEnum.gigabyte_r181_t92,
-            "AS -3015MR-H10TNR": ChassisModelEnum.supermicro_3015mr_h10tnr, 
-            "QuantaGrid S74G-2U 1S7G2000026": ChassisModelEnum.quanta_s74g_2u,
-            }
-
-        model = v.split("(")[0].strip()
-        # PowerEdge R630 (SKU=NotP...delName=PowerEdge R630)
-        try:
-            assert model in model_map
-        except ValueError as exc:
-            print(repr(model))
-            raise (exc)
-
-        return model_map[model]
+        model = rules.chassis_model(v)
+        if model is None:
+            raise ValueError(f"unknown chassis: {v!r}")
+        return ChassisModelEnum(model)
 
 
 #
@@ -389,10 +284,7 @@ class StorageDevice(BaseModel):
     @classmethod
     def _no_protocol_vendor(cls, v: str) -> Optional[NormalizedManufacturer]:
         """Some disks report their protocol ("ATA", "NVMe") as the vendor instead of their manufacturer."""
-        if (not v) or (v in ("ATA", "NVMe")):
-            return None
-        else:
-            return v
+        return rules.disk_vendor(v)
 
     @field_validator("media_type", mode="before")
     @classmethod
@@ -457,29 +349,6 @@ class VmFlavor(BaseModel):
     su_cost_per_hour: Optional[float] = None
 
 
-PCI_Tuple = namedtuple("PCI_Tuple", ["vendor_id", "product_id", "pci_class"])
-
-# Display-class PCI devices that are not GPUs, as (vendor_id, device_id).
-NON_GPU_DISPLAY_PCI_IDS = {
-    ("102b", "0534"),  # Matrox G200eR2 (BMC)
-    ("102b", "0536"),  # Matrox G200eW3 (BMC)
-    ("1a03", "2000"),  # ASPEED Graphics Family (BMC)
-    ("1002", "13c0"),  # AMD Zen 5 integrated graphics
-}
-
-# GPU model names that replace a misleading pci.ids name, by (vendor_id, device_id).
-GPU_MODEL_NAMES = {
-    # pci.ids: "GH100 [GH200 120GB / 480GB]". Those sizes match the Grace CPU's
-    # LPDDR5X options. The GPU has 96GB of HBM3, and the 144GB HBM3e part has
-    # its own ID, 10de:2348.
-    ("10de", "2342"): "GH200 96GB HBM3",
-}
-
-FPGA_lookup = {
-    PCI_Tuple(vendor_id="10ee", product_id="903f", pci_class="028000"): "xilinx_u280",
-}
-
-
 class Node(BaseModel):
     architecture: Architecture
     bios: Bios
@@ -509,62 +378,21 @@ class Node(BaseModel):
         GPUs with the same PCI vendor and product ID share one entry in `devices`,
         sorted by model name.
         """
-        pci_class = inspector.pci.KnownPciClassEnum.display_controller
         gpus = [
-            d
+            (d.vendor_id, d.product_id, d.vendor_name, d.product_name)
             for d in data
-            if d.pci_class_enum == pci_class
-            and (d.vendor_id, d.product_id) not in NON_GPU_DISPLAY_PCI_IDS
+            if rules.is_gpu(d.vendor_id, d.product_id, d.pci_class)
         ]
-        if not gpus:
-            return GPU(gpu=False)
-
-        gpus_by_id: dict[tuple[str, str], list[inspector.pci.PciDevice]] = {}
-        for gpu in gpus:
-            gpus_by_id.setdefault((gpu.vendor_id, gpu.product_id), []).append(gpu)
-
-        devices = sorted(
-            (
-                GpuDevice(
-                    model=GPU_MODEL_NAMES.get(pci_id, same_id[0].product_name),
-                    vendor=(
-                        normalize_manufacturer(same_id[0].vendor_name)
-                        if same_id[0].vendor_name
-                        else None
-                    ),
-                    count=len(same_id),
-                )
-                for pci_id, same_id in gpus_by_id.items()
-            ),
-            key=lambda device: device.model or "",
-        )
-        models = [device.model for device in devices if device.model]
-        vendors = sorted({device.vendor.value for device in devices if device.vendor})
-
-        return GPU(
-            gpu=True,
-            gpu_count=len(gpus),
-            gpu_model=", ".join(models) or None,
-            gpu_vendor=", ".join(vendors) or None,
-            devices=devices,
-        )
+        return GPU.model_validate(rules.gpu(gpus))
 
     @classmethod
-    def find_fpga_from_pci(cls, data: list[inspector.pci.PciDevice]) -> FPGA:
+    def find_fpga_from_pci(cls, data: list[inspector.pci.PciDevice]) -> Optional[FPGA]:
         fpgas = [
-            d
+            (d.vendor_id, d.product_id, d.vendor_name, d.product_name)
             for d in data
-            if (
-                d.pci_class_enum
-                == inspector.pci.KnownPciClassEnum.processing_accelerator
-            )
-            or (PCI_Tuple(d.vendor_id, d.product_id, d.pci_class) in FPGA_lookup)
+            if rules.is_fpga(d.vendor_id, d.product_id, d.pci_class)
         ]
-        if fpgas:
-            return FPGA(
-                board_model=fpgas[0].product_name,
-                board_vendor=fpgas[0].vendor_name,
-            )
+        return FPGA.model_validate(rules.fpga(fpgas)) if fpgas else None
 
     @classmethod
     def find_processor_info(

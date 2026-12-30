@@ -11,6 +11,7 @@ from pydantic import (
 from pydantic_extra_types import mac_address
 from typing_extensions import Self
 
+from reference_transmogrifier import rules
 from reference_transmogrifier.models.inspector.utils import filter_disks
 
 
@@ -30,11 +31,7 @@ class NetworkAdapter(BaseModel):
     @field_validator("serial", mode="after")
     @classmethod
     def truncate_ib_mac(cls, v: mac_address.MacAddress) -> mac_address.MacAddress:
-        octets = v.split(":")
-        if len(octets) >= 8:
-            ib_mac = ":".join(octets[-8:])
-            return mac_address.MacAddress(ib_mac)
-        return v
+        return mac_address.MacAddress(rules.record_mac(v))
 
     @computed_field
     def interface(self) -> bool:
@@ -129,20 +126,7 @@ class PhysicalCPU(BaseModel):
         """Cache is provided as totals, but we care about per-core."""
         keys = ["l1d cache", "l1i cache", "l2 cache", "l3 cache"]
         for k in keys:
-            value = self.get(k)
-            if not value or not isinstance(value, str):
-                self[k] = None
-                continue
-
-            try:
-                size_str = value.split("(")[0].strip()
-                instances_str = value.split("(")[1].strip().split(" ")[0]
-                num_instances = int(instances_str)
-                total_size_bytes = ByteSize._validate(size_str, None)
-                per_core_bytes = total_size_bytes // num_instances
-                self[k] = per_core_bytes
-            except Exception:
-                self[k] = None
+            self[k] = rules.cache_per_instance(self.get(k))
 
         return self
 
